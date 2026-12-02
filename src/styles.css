@@ -3322,8 +3322,17 @@ button, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 .calendar-create-strip { display:none; }
 @media (max-width: 620px) and (orientation: portrait) {
   .calendar-panel .calendar-grid { margin-top:12px; }
-  .calendar-panel .calendar-body { padding-bottom:calc(96px + env(safe-area-inset-bottom, 0px)); }
-  .calendar-panel .calendar-scroll { scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom, 0px)); }
+  .calendar-panel .calendar-body { padding-bottom:16px; }
+  /* Fit between sticky topbar (54px) + calendar toolbar (126px) and fixed bottom nav (66px),
+     so the page itself does not scroll the grid top under the sticky toolbar. */
+  .overview-block--schedule .calendar-scroll,
+  .overview-block--schedule .calendar-panel--compact .calendar-scroll,
+  .calendar-page-layout .calendar-scroll {
+    max-height:calc(100dvh - 246px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
+    min-height:300px;
+  }
+  /* At 00:00 / 24:00 let the gesture continue to the page, so a scrolled page can be pulled back. */
+  .calendar-panel .calendar-scroll { overscroll-behavior-y:auto; }
   .calendar-panel .day-lane { --lane-event-inset:13px; --lane-event-width-offset:17px; }
   .calendar-create-strip {
     display:block; position:absolute; left:-16px; top:0; bottom:0; width:28px; z-index:3;
