@@ -4,8 +4,9 @@ const VERSION = 'momentum-pwa-4-__MOMENTUM_BUILD_ID__';
 const SHELL_CACHE = `${VERSION}-shell`;
 const ASSET_CACHE = `${VERSION}-assets`;
 const SHELL_FILES = [
-  '/', '/index.html', '/manifest.webmanifest', '/offline-assets.json',
-  '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png',
+  '/', '/index.html', '/manifest.webmanifest', '/offline-assets.json', '/splash.css',
+  '/favicon.svg', '/icons/favicon-32.png', '/icons/icon-192.png', '/icons/icon-512.png',
+  '/icons/icon-maskable-512.png', '/icons/apple-touch-icon.png', '/icons/badge-96.png',
 ];
 
 // Cache only the exact assets from the same build. A failed or misrouted
@@ -132,7 +133,7 @@ self.addEventListener('push', event => {
       body: typeof payload.body === 'string' ? payload.body : '',
       tag: typeof payload.tag === 'string' ? payload.tag : undefined,
       icon: '/icons/icon-192.png',
-      badge: '/icons/icon-192.png',
+      badge: '/icons/badge-96.png',
       // Treść przypomnień układa aplikacja w wybranym języku; serwer może go podać w `lang`.
       lang: typeof payload.lang === 'string' && /^(pl|en)$/.test(payload.lang) ? payload.lang : workerLanguage(),
       data: { url: sameOriginUrl(payload.url).pathname + sameOriginUrl(payload.url).search },

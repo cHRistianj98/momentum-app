@@ -9,15 +9,39 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Momentum" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
     <meta name="description" content="Momentum — osobisty kalendarz, zadania, rutyny i grywalizacja." />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <title>Momentum — Twój dzień. Twój progres.</title>
+    <script>
+      // Zapisany motyw ustawiamy przed pierwszym malowaniem, żeby ekran startowy nie mignął jasnym tłem.
+      (function () {
+        try {
+          var raw = localStorage.getItem('momentum.v1');
+          var match = raw && raw.match(/"theme":"(dark|light)"/);
+          if (match) document.documentElement.dataset.theme = match[1];
+        } catch (error) { /* brak dostępu do localStorage — zostaje jasny motyw */ }
+      })();
+    </script>
+    <!-- Style ekranu startowego są osobnym plikiem: inline <style> psuje build Vite na Windows (ścieżka c:\ vs C:\). -->
+    <link rel="stylesheet" href="/splash.css" />
   </head>
   <body>
+    <div id="splash" aria-hidden="true">
+      <div class="splash-lockup">
+        <svg class="splash-mark" viewBox="9 14 46 37" focusable="false">
+          <rect class="bar bar-1" x="9" y="42" width="14" height="9" rx="4.5" />
+          <rect class="bar bar-2" x="15" y="28" width="22" height="9" rx="4.5" />
+          <rect class="bar bar-3" x="21" y="14" width="34" height="9" rx="4.5" />
+        </svg>
+        <span class="splash-word">momentum</span>
+      </div>
+    </div>
+    <script>document.getElementById('splash').dataset.start = String(performance.now());</script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
     <script type="module" src="/src/pwa.ts"></script>

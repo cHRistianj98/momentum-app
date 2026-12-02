@@ -9,6 +9,7 @@ import { MobileMonthView } from './components/MobileMonthView';
 import { ResizeConfirmModal } from './components/ResizeConfirmModal';
 import { RoutineMoveConfirmModal } from './components/RoutineMoveConfirmModal';
 import { TaskModal, type SeriesOccurrence, type SeriesSaveOptions } from './components/TaskModal';
+import { BrandMark } from './components/BrandMark';
 import { FocusMode, FocusDock } from './components/FocusMode';
 import { InsightsView } from './components/InsightsView';
 import { RoutineCard } from './components/RoutineCard';
@@ -851,7 +852,7 @@ function App() {
   // Zmiana języka montuje widok od nowa, więc wszystkie komponenty pokazują teksty w nowym języku.
   return <div className="app-shell" key={language}>
     <aside className={`sidebar ${mobileNav ? 'sidebar--open':''}`}>
-      <div className="brand"><div className="brand-mark"><Zap size={23} fill="currentColor" /></div><div><div className="brand-name">momentum<span>.</span></div><div className="brand-subtitle">{tr('KAŻDY DZIEŃ SIĘ LICZY', 'MAKE EVERY DAY COUNT')}</div></div><button className="mobile-close" onClick={()=>setMobileNav(false)}><X size={20}/></button></div>
+      <div className="brand"><BrandMark className="brand-mark" /><div><div className="brand-name">momentum</div><div className="brand-subtitle">{tr('KAŻDY DZIEŃ SIĘ LICZY', 'MAKE EVERY DAY COUNT')}</div></div><button className="mobile-close" onClick={()=>setMobileNav(false)}><X size={20}/></button></div>
       <div className="sidebar-section-label">{tr('PRZESTRZEŃ ROBOCZA', 'WORKSPACE')}</div>
       <nav className="main-nav" aria-label={tr('Nawigacja', 'Navigation')}>
         {NAV.map(n=><button key={n.id} className={`nav-item ${page===n.id?'active':''}`} onClick={()=>goPage(n.id)}><n.icon size={19} strokeWidth={1.9}/><span>{n.label}</span>{n.id==='tasks'&&openTaskCount>0&&<span className="nav-count">{openTaskCount}</span>}</button>)}

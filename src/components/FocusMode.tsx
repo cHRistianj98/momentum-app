@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { ArrowUpRight, Check, Clock3, Coffee, Flame, Minimize2, Pause, Play, Square, Zap } from 'lucide-react';import { formatFocusClock, type FocusRecord, type FocusSession, type FocusPhase } from '../lib/focus';
 import { tr } from '../lib/i18n';
+import { BrandMark } from './BrandMark';
 import { CategoryBadge, TaskVisual } from './VisualIdentity';
 import type { CategoryConfig, Task } from '../types';
 
@@ -44,7 +45,7 @@ export function FocusMode({ task, session, history, focusMs, breakMs, breakElaps
       <div className="focus-ambient focus-ambient--a" aria-hidden="true" />
       <div className="focus-ambient focus-ambient--b" aria-hidden="true" />
       <header className="focus-header">
-        <span className="focus-brand"><Zap size={20} fill="currentColor" /> momentum<span>.</span> <b>FOCUS</b></span>
+        <span className="focus-brand"><BrandMark className="focus-brand-mark" /> momentum <b>FOCUS</b></span>
         <button className="focus-close" onClick={onClose} aria-label={tr('Zminimalizuj Focus Mode', 'Minimize Focus Mode')} title={tr('Zminimalizuj — licznik nadal działa', 'Minimize — the timer keeps running')}><Minimize2 size={17} /> {tr('Zminimalizuj', 'Minimize')}</button>
       </header>
       <main className="focus-main">

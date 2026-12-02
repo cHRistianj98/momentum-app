@@ -75,7 +75,7 @@ export async function showSystemNotification(payload: SystemNotificationPayload,
     body: payload.body,
     tag: payload.tag,
     icon: '/icons/icon-192.png',
-    badge: '/icons/icon-192.png',
+    badge: '/icons/badge-96.png',
     lang: getLanguage(),
     data: { url: payload.url },
   };

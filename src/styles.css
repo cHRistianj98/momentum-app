@@ -21,6 +21,10 @@
   --shadow: 0 8px 34px rgba(50, 46, 100, .035);
   --shadow-lg: 0 22px 80px rgba(35, 28, 85, .16);
   --radius: 19px;
+  /* Znak Momentum: bloki od najkrótszego (dół) do najdłuższego (góra). */
+  --brand-bar-1: #c9c2fa;
+  --brand-bar-2: #9c90f4;
+  --brand-bar-3: #7061ee;
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
@@ -39,6 +43,9 @@
   --green: #3bd8a5;
   --shadow: 0 10px 40px rgba(0, 0, 0, .10);
   --shadow-lg: 0 24px 70px rgba(0, 0, 0, .42);
+  --brand-bar-1: #4a4380;
+  --brand-bar-2: #7366d9;
+  --brand-bar-3: #9c8bff;
 }
 * { box-sizing: border-box; }
 html, body, #root { margin: 0; min-height: 100%; }
@@ -56,9 +63,13 @@ h1,h2,h3,h4 { font-family: 'Plus Jakarta Sans', 'DM Sans', sans-serif; }
 
 .app-shell { display: flex; min-height: 100vh; }
 .sidebar { width: 244px; min-width: 244px; background: var(--surface); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 29px 16px 20px; height: 100vh; position: sticky; top: 0; z-index: 20; overflow-y: auto; }
-.brand { display: flex; align-items: center; gap: 12px; padding: 0 7px 37px; }
-.brand-mark { color: #fff; background: linear-gradient(135deg,#8175ff,#5c55d7); border-radius: 14px; width: 44px; height: 44px; display: grid; place-items: center; box-shadow: 0 6px 20px #7464ed40; transform: rotate(-7deg); }
-.brand-mark svg { transform: rotate(7deg); }
+.brand { display: flex; align-items: center; gap: 9px; padding: 0 7px 37px; }
+.brand-glyph { display: block; overflow: visible; }
+.brand-bar--1 { fill: var(--brand-bar-1); }
+.brand-bar--2 { fill: var(--brand-bar-2); }
+.brand-bar--3 { fill: var(--brand-bar-3); }
+/* viewBox znaku ma proporcje 46 : 37. */
+.brand-mark { width: 34px; height: 27px; }
 .brand-name { font-family: 'Plus Jakarta Sans',sans-serif; font-size: 21px; font-weight: 800; letter-spacing: -.9px; color: var(--text); line-height: 1.1; }
 .brand-name span { color: var(--primary); }
 .brand-subtitle { font-size: 8px; font-weight: 800; color: var(--muted); letter-spacing: 1.45px; margin-top: 5px; }
@@ -494,7 +505,7 @@ h1,h2,h3,h4 { font-family: 'Plus Jakarta Sans', 'DM Sans', sans-serif; }
 @media (max-width: 1220px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
   .sidebar { width: 204px; min-width: 204px; }
   .brand { gap: 9px; padding-left: 2px; }
-  .brand-mark { width: 40px; height: 40px; }
+  .brand-mark { width: 31px; height: 25px; }
   .brand-name { font-size: 19px; }
   .topbar { padding: 0 23px; }
   .content-split,.calendar-page-layout { grid-template-columns: minmax(0,1fr); }
@@ -1293,7 +1304,9 @@ h1,h2,h3,h4 { font-family: 'Plus Jakarta Sans', 'DM Sans', sans-serif; }
 .focus-ambient--b { width: 200px; height: 200px; bottom: -110px; left: 6%; background: #8b79ff18; }
 .focus-header { display: flex; justify-content: space-between; align-items: center; padding: 22px 28px; border-bottom: 1px solid #eae6fa; gap: 12px; }
 .focus-brand { display: inline-flex; align-items: center; gap: 6px; color: #6d5ae6; font-size: 19px; font-weight: 900; letter-spacing: -.6px; }
-.focus-brand>span { margin-left: -6px; }
+.focus-brand-mark { width: 25px; height: 20px; margin-right: 2px; }
+/* Panel Focus jest zawsze jasny — znak w jasnych odcieniach także w ciemnym motywie. */
+.focus-brand .brand-glyph { --brand-bar-1: #c9c2fa; --brand-bar-2: #9c90f4; --brand-bar-3: #7061ee; }
 .focus-brand b { margin-left: 8px; padding: 5px 9px; border: 1px solid #ded5ff; border-radius: 999px; font-size: 9px; letter-spacing: 1.4px; background: #f3efff; }
 .focus-close { border: 1px solid #e6e0f6; border-radius: 10px; background: #fff; color: #746b90; padding: 10px 12px; display: flex; align-items: center; gap: 7px; cursor: pointer; font-weight: 700; font-size: 11px; }
 .focus-close:hover { color: #5d4acd; border-color: #b8a7f7; }

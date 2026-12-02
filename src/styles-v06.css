@@ -1628,7 +1628,7 @@
     padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px)) calc(14px + env(safe-area-inset-left, 0px));
   }
   .sidebar .brand { padding: 0 4px 12px; }
-  .sidebar .brand-mark { width: 36px; height: 36px; border-radius: 12px; }
+  .sidebar .brand-mark { width: 29px; height: 23px; }
   .sidebar .brand-name { font-size: 18px; }
   .sidebar .main-nav { gap: 1px; margin: 6px 0 14px; }
   .sidebar .nav-item { height: 35px; }

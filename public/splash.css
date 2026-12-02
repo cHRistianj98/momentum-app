@@ -1,0 +1,33 @@
+/* Ekran startowy: bloki znaku wysuwają się po kolei, potem pojawia się napis. Chowa go src/lib/splash.ts. */
+#splash {
+  position: fixed; inset: 0; z-index: 2147483000; display: grid; place-items: center;
+  background: #f7f8fc; color: #22223c;
+  transition: opacity .32s ease, visibility 0s linear .32s;
+  animation: splash-failsafe .3s ease 8s forwards;
+}
+:root[data-theme='dark'] #splash { background: #111321; color: #f5f4ff; }
+#splash.splash--out { opacity: 0; visibility: hidden; }
+.splash-lockup { display: flex; align-items: center; gap: 13px; }
+.splash-mark { width: 58px; height: 47px; overflow: visible; }
+.splash-mark .bar { transform-box: fill-box; transform-origin: left center; animation: splash-bar .62s cubic-bezier(.2, .8, .2, 1) both; }
+.splash-mark .bar-1 { fill: #c9c2fa; }
+.splash-mark .bar-2 { fill: #9c90f4; animation-delay: .09s; }
+.splash-mark .bar-3 { fill: #7061ee; animation-delay: .18s; }
+:root[data-theme='dark'] .splash-mark .bar-1 { fill: #4a4380; }
+:root[data-theme='dark'] .splash-mark .bar-2 { fill: #7366d9; }
+:root[data-theme='dark'] .splash-mark .bar-3 { fill: #9c8bff; }
+.splash-word {
+  font: 800 40px/1 'Plus Jakarta Sans', 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  letter-spacing: -.035em; animation: splash-word .5s ease .3s both;
+}
+@keyframes splash-bar { from { transform: translateX(-30%) scaleX(.4); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes splash-word { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: none; } }
+/* Gdyby aplikacja nie wystartowała, ekran startowy nie może jej zasłaniać na zawsze. */
+@keyframes splash-failsafe { to { opacity: 0; visibility: hidden; } }
+@media (max-width: 480px) {
+  .splash-mark { width: 48px; height: 39px; }
+  .splash-word { font-size: 33px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .splash-mark .bar, .splash-word { animation: none; }
+}
