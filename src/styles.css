@@ -3316,3 +3316,18 @@ button, input, select, textarea { -webkit-tap-highlight-color: transparent; }
   .task-modal-footer .modal-bottom-right .btn { min-height: 44px; }
   .task-modal-footer .task-modal-status-row .btn { min-height: 42px; }
 }
+
+/* Portrait phone: keep 00:00 and 24:00 reachable above/below the fixed bars,
+   and add a narrow long-press strip for creating tasks inside busy hours. */
+.calendar-create-strip { display:none; }
+@media (max-width: 620px) and (orientation: portrait) {
+  .calendar-panel .calendar-grid { margin-top:12px; }
+  .calendar-panel .calendar-body { padding-bottom:calc(96px + env(safe-area-inset-bottom, 0px)); }
+  .calendar-panel .calendar-scroll { scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom, 0px)); }
+  .calendar-panel .day-lane { --lane-event-inset:13px; --lane-event-width-offset:17px; }
+  .calendar-create-strip {
+    display:block; position:absolute; left:-16px; top:0; bottom:0; width:28px; z-index:3;
+    background:transparent;
+    -webkit-touch-callout:none; -webkit-user-select:none; user-select:none;
+  }
+}

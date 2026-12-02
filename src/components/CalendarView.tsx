@@ -194,7 +194,9 @@ export function CalendarView({ referenceDate, onChangeDate, blocks, categories, 
     setRangePreview({date:session.date,start,end});
   };
   const rangeStart=(event:React.TouchEvent<HTMLDivElement>,date:string)=>{
-    if(event.touches.length!==1 || event.target!==event.currentTarget || touchMoveRef.current?.active) return;
+    // Start only on empty lane or on the dedicated creation strip (works even over a busy hour).
+    const onStrip=(event.target as HTMLElement).classList.contains('calendar-create-strip');
+    if(event.touches.length!==1 || (event.target!==event.currentTarget && !onStrip) || touchMoveRef.current?.active) return;
     const finger=event.touches[0],lane=event.currentTarget;
     const session={timer:null as ReturnType<typeof setTimeout>|null,date,lane,y:finger.clientY,x:finger.clientX,startY:finger.clientY,active:false,anchor:minuteAt(lane,finger.clientY)};
     rangeRef.current=session;
@@ -613,12 +615,15 @@ export function CalendarView({ referenceDate, onChangeDate, blocks, categories, 
                   }}
                   onMouseLeave={() => setEmptyHover(current => current?.date === d ? null : current)}
                   onClick={e => {
-                    if (e.target !== e.currentTarget || suppressClick.current) return;
+                    const onStrip = (e.target as HTMLElement).classList.contains('calendar-create-strip');
+                    if ((e.target !== e.currentTarget && !onStrip) || suppressClick.current) return;
                     setEmptyHover(null);
                     onAddAt(d, getTimeFromPosition(e, e.currentTarget));
                   }}
                   title={tr('Kliknij puste miejsce, aby dodać zadanie na wybraną godzinę', 'Click an empty slot to add a task at that time')}
                 >
+                  {/* onClick makes the strip a tap target, so Chrome's touch adjustment does not retarget the touch to a neighbouring event. The lane handles the click. */}
+                  <div className="calendar-create-strip" aria-hidden="true" onClick={() => undefined} title={tr('Przytrzymaj, aby dodać zadanie', 'Press and hold to add a task')} />
                   {d === today && nowMinutes >= START && nowMinutes < END && (
                     <div className="now-line" style={{ top: ((nowMinutes - START) / 60) * HOUR_HEIGHT }}><span /></div>
                   )}
