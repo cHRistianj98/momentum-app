@@ -5,6 +5,7 @@ import { layoutOverlappingEvents } from '../lib/calendarOverlap';
 import { MiniMonthPicker } from './MiniMonthPicker';
 import { fullDate, minuteOfDay, mondayOf, monthTitle, parseDate, shiftDate, shortWeekday, timeFromMinutes, todayKey } from '../lib/date';
 import { locale, tr } from '../lib/i18n';
+import { daysBetween } from '../lib/recurrence';
 import { isPhoneLayout } from '../lib/viewport';
 import type { CategoryConfig, CategoryKey, IconKey } from '../types';
 
@@ -31,6 +32,30 @@ const END = 24 * 60;
 const HOUR_HEIGHT = 74;
 const GRID_HEIGHT = (END - START) / 60 * HOUR_HEIGHT;
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
+/** Najdłuższy blok: doba — dłuższe trwanie nie mieści się w dwóch sąsiednich dniach. */
+const MAX_DURATION = 24 * 60;
+
+/**
+ * Fragment bloku widoczny w kolumnie dnia `lane`. Blok trwający przez północ (np. 23:30–01:00)
+ * ma dwa fragmenty: do 24:00 w swoim dniu i od 00:00 w następnym.
+ */
+interface LaneSpan {
+  /** Minuty względem północy kolumny, już przycięte do 0–24:00. */
+  start: number;
+  end: number;
+  /** Ile minut bloku przypada przed tym fragmentem (poprzedni dzień). */
+  before: number;
+  continuesBefore: boolean;
+  continuesAfter: boolean;
+}
+function spanInLane(lane: string, date: string, time: string, duration: number): LaneSpan | null {
+  const from = daysBetween(lane, date) * 24 * 60 + minuteOfDay(time);
+  const to = from + Math.max(15, duration);
+  if (to <= START || from >= END) return null;
+  const start = Math.max(START, from);
+  const end = Math.min(END, to);
+  return { start, end, before: start - from, continuesBefore: from < START, continuesAfter: to > END };
+}
 
 interface CalendarViewProps {
   referenceDate: string;
@@ -50,6 +75,8 @@ interface CalendarViewProps {
 
 interface ResizeSession {
   block: CalendarBlock;
+  /** Kolumna dnia, w której złapano uchwyt — uchwyt zostaje w niej do końca gestu. */
+  lane: string;
   pointerId: number;
   startY: number;
 }
@@ -61,6 +88,8 @@ interface MoveSession {
   lastX: number;
   lastY: number;
   grabOffsetY: number;
+  /** Minuty bloku przed złapanym fragmentem — przy łapaniu dalszego ciągu po północy. */
+  grabBefore: number;
   fromHandle: boolean;
   dragging: boolean;
 }
@@ -84,7 +113,7 @@ export function CalendarView({ referenceDate, onChangeDate, blocks, categories, 
     document.addEventListener('visibilitychange', refresh);
     return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
   }, []);
-  const [resizePreview, setResizePreview] = useState<{ id: string; duration: number } | null>(null);
+  const [resizePreview, setResizePreview] = useState<{ id: string; duration: number; lane: string } | null>(null);
   const resizeSession = useRef<ResizeSession | null>(null);
   const moveSession = useRef<MoveSession | null>(null);
   const calendarScrollRef = useRef<HTMLDivElement>(null);
@@ -129,7 +158,7 @@ export function CalendarView({ referenceDate, onChangeDate, blocks, categories, 
 
 
   // iOS: short tap opens details; a normal swipe scrolls; long press enters drag mode.
-  const touchStartEvent = (event: React.TouchEvent<HTMLDivElement>, block: CalendarBlock) => {
+  const touchStartEvent = (event: React.TouchEvent<HTMLDivElement>, block: CalendarBlock, grabBefore = 0) => {
     if (event.touches.length !== 1 || (event.target as HTMLElement).closest('button, .event-resize-handle')) return;
     const finger = event.touches[0];
     const element = event.currentTarget;
@@ -142,7 +171,7 @@ export function CalendarView({ referenceDate, onChangeDate, blocks, categories, 
       suppressClick.current = true;
       element.classList.add('calendar-event--moving');
       calendarScrollRef.current?.classList.add('calendar-scroll--gesture');
-      const move: MoveSession = { pointerId:-1, block, startX:session.startX, startY:session.startY, lastX:session.x, lastY:session.y, grabOffsetY:session.offsetY, fromHandle:false, dragging:true };
+      const move: MoveSession = { pointerId:-1, block, startX:session.startX, startY:session.startY, lastX:session.x, lastY:session.y, grabOffsetY:session.offsetY, grabBefore, fromHandle:false, dragging:true };
       moveSession.current = move;
       updatePreview(move, session.x, session.y);
       animationFrame.current = requestAnimationFrame(autoScroll);
@@ -256,10 +285,11 @@ export function CalendarView({ referenceDate, onChangeDate, blocks, categories, 
     const date = lane.dataset.calendarDate;
     if (!date) return null;
     const rect = lane.getBoundingClientRect();
-    const start = START + Math.round(((clientY - rect.top - session.grabOffsetY) / HOUR_HEIGHT * 60) / 15) * 15;
-    const latest = Math.max(START, END - Math.max(15, session.block.duration));
+    // Początek bloku względem północy kolumny: poniżej 0 to poprzedni dzień, od 24:00 — następny.
+    const start = START + Math.round(((clientY - rect.top - session.grabOffsetY) / HOUR_HEIGHT * 60 - session.grabBefore) / 15) * 15;
+    const dayShift = Math.floor(start / (24 * 60));
     return {
-      id: session.block.id, sourceId: session.block.sourceId, date, time: timeFromMinutes(Math.max(START, Math.min(latest, start))),
+      id: session.block.id, sourceId: session.block.sourceId, date: shiftDate(date, dayShift), time: timeFromMinutes(start - dayShift * 24 * 60),
       duration: session.block.duration, title: session.block.title, category: session.block.category,
     };
   };
@@ -298,7 +328,7 @@ export function CalendarView({ referenceDate, onChangeDate, blocks, categories, 
     animationFrame.current = requestAnimationFrame(autoScroll);
   };
 
-  const startMove = (event: React.PointerEvent<HTMLDivElement>, block: CalendarBlock) => {
+  const startMove = (event: React.PointerEvent<HTMLDivElement>, block: CalendarBlock, grabBefore = 0) => {
     if (event.button !== 0 || resizeSession.current) return;
     const target = event.target as HTMLElement;
     // Na iOS palec na treści wydarzenia przewija pionowo kalendarz.
@@ -310,6 +340,7 @@ export function CalendarView({ referenceDate, onChangeDate, blocks, categories, 
       pointerId: event.pointerId, block, startX: event.clientX, startY: event.clientY,
       lastX: event.clientX, lastY: event.clientY,
       grabOffsetY: Math.max(0, Math.min(rect.height, event.clientY - rect.top)),
+      grabBefore,
       fromHandle: Boolean(target.closest('.event-move-handle')),
       dragging: false,
     };
@@ -354,19 +385,18 @@ export function CalendarView({ referenceDate, onChangeDate, blocks, categories, 
     return () => { window.removeEventListener('dragend', clearExternal); window.removeEventListener('drop', clearExternal); stopAutoScroll(); };
   }, []);
 
-  // Zmiana wielkości odbywa się co 15 minut, zawsze w granicach siatki (do 23:00).
+  // Zmiana wielkości odbywa się co 15 minut; blok może sięgać za północ (najwyżej dobę).
   const proposedDuration = (session: ResizeSession, clientY: number): number => {
     const deltaSteps = Math.round((clientY - session.startY) / HOUR_HEIGHT * 4);
-    const maxDuration = END - minuteOfDay(session.block.time);
-    return Math.max(15, Math.min(maxDuration, session.block.duration + deltaSteps * 15));
+    return Math.max(15, Math.min(MAX_DURATION, session.block.duration + deltaSteps * 15));
   };
 
-  const startResize = (event: React.PointerEvent<HTMLDivElement>, block: CalendarBlock) => {
+  const startResize = (event: React.PointerEvent<HTMLDivElement>, block: CalendarBlock, lane: string) => {
     if (event.button !== 0) return;
     event.stopPropagation();
     event.preventDefault();
-    resizeSession.current = { block, pointerId: event.pointerId, startY: event.clientY };
-    setResizePreview({ id: block.id, duration: block.duration });
+    resizeSession.current = { block, lane, pointerId: event.pointerId, startY: event.clientY };
+    setResizePreview({ id: block.id, duration: block.duration, lane });
     event.currentTarget.setPointerCapture(event.pointerId);
   };
   const moveResize = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -375,7 +405,7 @@ export function CalendarView({ referenceDate, onChangeDate, blocks, categories, 
     event.stopPropagation();
     const duration = proposedDuration(session, event.clientY);
     setResizePreview(current => current?.id === session.block.id && current.duration === duration
-      ? current : { id: session.block.id, duration });
+      ? current : { id: session.block.id, duration, lane: session.lane });
   };
   const finishResize = (event: React.PointerEvent<HTMLDivElement>, cancel = false) => {
     const session = resizeSession.current;
@@ -570,12 +600,13 @@ export function CalendarView({ referenceDate, onChangeDate, blocks, categories, 
               {HOURS.slice(1).map(h => <span className="time-label" style={{ top: h * HOUR_HEIGHT }} key={h}>{String(h).padStart(2, '0')}:00</span>)}
             </div>
             {dates.map(d => {
-              const todaysBlocks = blocks.filter(b => b.date === d && minuteOfDay(b.time) >= START && minuteOfDay(b.time) < END);
-              const eventPositions = layoutOverlappingEvents(todaysBlocks.map(block => ({
-                id: block.id,
-                start: minuteOfDay(block.time),
-                end: Math.min(END, minuteOfDay(block.time) + (resizePreview?.id === block.id ? resizePreview.duration : block.duration)),
-              })));
+              // Bloki z tego dnia i dalszy ciąg bloków z poprzedniego dnia, które trwają przez północ.
+              const previousDay = shiftDate(d, -1);
+              const laneItems = blocks.filter(b => b.date === d || b.date === previousDay).flatMap(block => {
+                const span = spanInLane(d, block.date, block.time, resizePreview?.id === block.id ? resizePreview.duration : block.duration);
+                return span ? [{ block, span }] : [];
+              });
+              const eventPositions = layoutOverlappingEvents(laneItems.map(({ block, span }) => ({ id: block.id, start: span.start, end: span.end })));
               const nowMinutes = clock.getHours() * 60 + clock.getMinutes() + clock.getSeconds() / 60;
               return (
                 <div
@@ -627,23 +658,26 @@ export function CalendarView({ referenceDate, onChangeDate, blocks, categories, 
                   {d === today && nowMinutes >= START && nowMinutes < END && (
                     <div className="now-line" style={{ top: ((nowMinutes - START) / 60) * HOUR_HEIGHT }}><span /></div>
                   )}
-                  {todaysBlocks.map(block => {
+                  {laneItems.map(({ block, span }) => {
                     const style = categories[block.category] ?? categories.unpaid;
                     const displayDuration = resizePreview?.id === block.id ? resizePreview.duration : block.duration;
-                    const top = ((minuteOfDay(block.time) - START) / 60) * HOUR_HEIGHT;
-                    const height = Math.max(32, Math.min(displayDuration, END - minuteOfDay(block.time)) / 60 * HOUR_HEIGHT - 3);
+                    const top = ((span.start - START) / 60) * HOUR_HEIGHT;
+                    const height = Math.max(32, (span.end - span.start) / 60 * HOUR_HEIGHT - 3);
+                    const endTime = timeFromMinutes((minuteOfDay(block.time) + displayDuration) % (24 * 60));
+                    // Uchwyt długości jest przy końcu bloku; w trakcie gestu zostaje we fragmencie, w którym go złapano.
+                    const showResize = resizePreview?.id === block.id ? resizePreview.lane === d : !span.continuesAfter;
                     const placement = eventPositions.get(block.id);
                     const crowded = (placement?.columns ?? 1) > 1;
                     return (
                       <div
-                        className={`calendar-event ${block.done ? 'calendar-event--done' : ''} ${height < 62 ? 'calendar-event--small' : ''} ${resizePreview?.id === block.id ? 'calendar-event--resizing' : ''} ${movePreview?.id === block.id ? 'calendar-event--moving' : ''} ${crowded ? 'calendar-event--overlap' : ''}`}
+                        className={`calendar-event ${block.done ? 'calendar-event--done' : ''} ${span.continuesBefore ? 'calendar-event--from-previous' : ''} ${span.continuesAfter ? 'calendar-event--to-next' : ''} ${height < 62 ? 'calendar-event--small' : ''} ${resizePreview?.id === block.id ? 'calendar-event--resizing' : ''} ${movePreview?.id === block.id ? 'calendar-event--moving' : ''} ${crowded ? 'calendar-event--overlap' : ''}`}
                         draggable={false}
                         onDragStart={e => e.preventDefault()}
-                        onTouchStart={e => touchStartEvent(e, block)}
+                        onTouchStart={e => touchStartEvent(e, block, span.before)}
                         onTouchMove={touchMoveEvent}
                         onTouchEnd={touchEndEvent}
                         onTouchCancel={touchEndEvent}
-                        onPointerDown={e => startMove(e, block)}
+                        onPointerDown={e => startMove(e, block, span.before)}
                         onPointerMove={moveBlock}
                         onPointerUp={e => finishMove(e)}
                         onPointerCancel={e => finishMove(e, true)}
@@ -670,12 +704,12 @@ export function CalendarView({ referenceDate, onChangeDate, blocks, categories, 
                           '--event-tint': style.tint,
                           '--event-columns': placement?.columns ?? 1,
                         } as React.CSSProperties}
-                        title={`${block.title} • ${block.time} • ${block.duration} min`}
-                        key={block.id}
+                        title={`${block.title} • ${block.time}–${endTime} • ${block.duration} min`}
+                        key={`${block.id}@${d}`}
                       >
                         <div className="event-body">
                           <TaskVisual icon={block.icon} image={block.image} category={block.category} categories={categories} className="event-visual" size="small" />
-                          <div className="event-text"><strong>{block.title}</strong><small>{block.time} · {displayDuration} min{block.series && <Repeat2 className="event-repeat" size={11} aria-label={tr('Zadanie cykliczne', 'Recurring task')}/>}</small></div>
+                          <div className="event-text"><strong>{block.title}</strong><small>{span.continuesBefore ? tr(`↳ cd. · do ${endTime}`, `↳ cont. · until ${endTime}`) : span.continuesAfter ? `${block.time}–${endTime} · ${displayDuration} min` : `${block.time} · ${displayDuration} min`}{block.series && <Repeat2 className="event-repeat" size={11} aria-label={tr('Zadanie cykliczne', 'Recurring task')}/>}</small></div>
                           {block.kind === 'task' && !block.done && <button
                             type="button"
                             className="event-focus"
@@ -699,30 +733,30 @@ export function CalendarView({ referenceDate, onChangeDate, blocks, categories, 
                           <GripVertical size={15}/>
                         </button>
                         {height > 65 && <GripVertical className="event-grip" size={12} />}
-                        <div
+                        {showResize && <div
                           className="event-resize-handle"
                           role="slider"
                           tabIndex={0}
                           aria-label={tr(`Zmień długość bloku ${block.title}`, `Change the duration of ${block.title}`)}
                           aria-valuenow={displayDuration}
                           aria-valuemin={15}
-                          aria-valuemax={END - minuteOfDay(block.time)}
+                          aria-valuemax={MAX_DURATION}
                           aria-valuetext={tr(`${displayDuration} minut`, `${displayDuration} minutes`)}
                           title={tr('Złap i przeciągnij, aby zmienić czas trwania (co 15 minut)', 'Grab and drag to change the duration (in 15-minute steps)')}
                           draggable={false}
                           onDragStart={e => { e.preventDefault(); e.stopPropagation(); }}
                           onClick={e => e.stopPropagation()}
-                          onPointerDown={e => startResize(e, block)}
+                          onPointerDown={e => startResize(e, block, d)}
                           onPointerMove={moveResize}
                           onPointerUp={e => finishResize(e)}
                           onPointerCancel={e => finishResize(e, true)}
                           onKeyDown={e => {
                             if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
                             e.preventDefault(); e.stopPropagation();
-                            const next = Math.max(15, Math.min(END - minuteOfDay(block.time), block.duration + (e.key === 'ArrowDown' ? 15 : -15)));
+                            const next = Math.max(15, Math.min(MAX_DURATION, block.duration + (e.key === 'ArrowDown' ? 15 : -15)));
                             if (next !== block.duration) onResizeBlock(block, next);
                           }}
-                        ><GripHorizontal size={15} aria-hidden="true" /></div>
+                        ><GripHorizontal size={15} aria-hidden="true" /></div>}
                       </div>
                     );
                   })}
@@ -734,16 +768,19 @@ export function CalendarView({ referenceDate, onChangeDate, blocks, categories, 
                   {rangePreview?.date===d && <div className="calendar-range-preview" style={{top:(rangePreview.start/60)*HOUR_HEIGHT,height:((rangePreview.end-rangePreview.start)/60)*HOUR_HEIGHT}}>
                     <span>{timeFromMinutes(rangePreview.start)} – {timeFromMinutes(rangePreview.end)} · {rangePreview.end-rangePreview.start} min</span>
                   </div>}
-                  {movePreview?.date === d && (
-                    <div className="calendar-move-preview" style={{
-                      top: ((minuteOfDay(movePreview.time) - START) / 60) * HOUR_HEIGHT,
-                      height: Math.max(32, movePreview.duration / 60 * HOUR_HEIGHT - 3),
+                  {movePreview && (() => {
+                    const span = spanInLane(d, movePreview.date, movePreview.time, movePreview.duration);
+                    if (!span) return null;
+                    const endTime = timeFromMinutes((minuteOfDay(movePreview.time) + movePreview.duration) % (24 * 60));
+                    return <div className={`calendar-move-preview ${span.continuesBefore ? 'calendar-move-preview--from-previous' : ''} ${span.continuesAfter ? 'calendar-move-preview--to-next' : ''}`} style={{
+                      top: ((span.start - START) / 60) * HOUR_HEIGHT,
+                      height: Math.max(32, (span.end - span.start) / 60 * HOUR_HEIGHT - 3),
                       '--event-color': categories[movePreview.category]?.color ?? '#7061ee',
                     } as React.CSSProperties}>
                       <strong>{movePreview.title}</strong>
-                      <span>{movePreview.time} – {timeFromMinutes(minuteOfDay(movePreview.time) + movePreview.duration)}</span>
-                    </div>
-                  )}
+                      <span>{movePreview.date !== d ? `${shortWeekday(movePreview.date)} ` : ''}{movePreview.time} – {span.continuesAfter ? `${shortWeekday(shiftDate(movePreview.date, 1))} ` : ''}{endTime}</span>
+                    </div>;
+                  })()}
                   {externalPreview?.date === d && !movePreview && (
                     <div className="calendar-drop-time" style={{ top: ((minuteOfDay(externalPreview.time) - START) / 60) * HOUR_HEIGHT }}>
                       <span>{externalPreview.time}</span>

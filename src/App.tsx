@@ -463,11 +463,8 @@ function App() {
     setTaskDialog(null);setToast(tr('Zadanie usunięte', 'Task deleted'));
   }
   function updateTaskSchedule(id: string, date: string, time: string) {
-    const duration = data.tasks.find(t => t.id === id)?.duration ?? 45;
-    const [hours, minutes] = time.split(':').map(Number);
-    const latestStart = 24 * 60 - duration;
-    const startMinutes = Math.max(0, Math.min(hours * 60 + minutes, latestStart));
-    const plannedTime = `${String(Math.floor(startMinutes / 60)).padStart(2,'0')}:${String(startMinutes % 60).padStart(2,'0')}`;
+    // Zadanie może trwać przez północ (np. 23:30–01:00) — kalendarz pokazuje wtedy jego dalszy ciąg następnego dnia.
+    const plannedTime = time;
     setData(prev=>({...prev,tasks:prev.tasks.map(t=>t.id===id?{...t,date,time:plannedTime}:t)}));
     setToast(tr(`Przeniesiono zadanie na ${plannedTime}`, `Task moved to ${plannedTime}`));
   }

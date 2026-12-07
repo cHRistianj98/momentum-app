@@ -1716,3 +1716,13 @@
   .focus-save { min-height: 36px; text-align: left; }
   .focus-footer { padding: 6px 14px 8px; }
 }
+
+/* Bloki trwające przez północ (np. 23:30–01:00): fragment przed i po północy łączy się przerywaną krawędzią. */
+.calendar-event.calendar-event--to-next,
+.calendar-move-preview.calendar-move-preview--to-next {
+  border-bottom-left-radius: 0; border-bottom-right-radius: 0; border-bottom-style: dashed;
+}
+.calendar-event.calendar-event--from-previous,
+.calendar-move-preview.calendar-move-preview--from-previous {
+  border-top-left-radius: 0; border-top-right-radius: 0; border-top-style: dashed;
+}
