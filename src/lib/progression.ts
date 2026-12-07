@@ -13,7 +13,7 @@ import type { AppData, CategoryKey, Routine } from '../types';
 import type { FocusRecord } from './focus';
 import { dateKey, mondayOf, parseDate, shiftDate, todayKey } from './date';
 import { text, tr, type Localized } from './i18n';
-import { daysBetween, isDateKey, isTaskSeries, occursOn } from './recurrence';
+import { daysBetween, isDateKey, isTaskSeries, occurrenceDuration, occurrenceTime, occursOn } from './recurrence';
 
 /** Rangi i osiągnięcia liczone z ukończonych zadań, rutyn i sesji Focus (klucz XP — xp.ts). */
 export type AchievementGroup = 'tasks' | 'consistency' | 'time' | 'planning' | 'routines' | 'money' | 'projects' | 'focus' | 'xp';
@@ -394,8 +394,8 @@ export function computeAchievementMetrics(data: AppData, totalXp: number, streak
     occurrences.push({
       sourceDate,
       date: log.dateOverride ?? sourceDate,
-      time: log.timeOverride ?? routine?.time ?? null,
-      minutes: log.durationOverride ?? routine?.duration ?? 0,
+      time: routine ? occurrenceTime(routine, sourceDate, log) : log.timeOverride ?? null,
+      minutes: routine ? occurrenceDuration(routine, sourceDate, log) : log.durationOverride ?? 0,
       category: routine?.category ?? null,
       // Ukończone wystąpienia zadań cyklicznych liczą się jak zadania, a nie jak rutyny.
       series: isTaskSeries(routine),

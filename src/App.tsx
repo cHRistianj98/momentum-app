@@ -25,11 +25,11 @@ import { emptyLog, RoutineEditor, RoutineSession } from './components/RoutineMod
 import { checkedWithParentPropagation, toggleRoutineStepBranch } from './lib/routineHierarchy';
 import { routineStepsOnDate } from './lib/routineStepSchedule';
 import { parseRoutineTransfer, replaceRoutineKeepingIdentity } from './lib/routineImport';
-import { describeRepeat, isTaskSeries, nextOccurrence, occurrenceExists, shiftSeries, shortDayLabel, skippedOccurrences } from './lib/recurrence';
+import { dayScheduleFor, describeRepeat, isTaskSeries, nextOccurrence, occurrenceDuration, occurrenceExists, occurrenceTime, scheduledDuration, scheduledTime, shiftSeries, shortDayLabel, skippedOccurrences } from './lib/recurrence';
 import type { RoutineLog, RoutineStep } from './types';
 import { TaskIcon } from './lib/icons';
 import { CategoryBadge, TaskVisual } from './components/VisualIdentity';
-import { formatDuration, mondayOf, parseDate, shiftDate, todayKey } from './lib/date';
+import { formatDuration, mondayOf, parseDate, shiftDate, todayKey, weekdayLongLabels } from './lib/date';
 import { TASK_PRESETS } from './lib/seed';
 import { eraseStoredData, resolveCategories, useAppData } from './lib/storage';
 import { getOfflineDatabaseStatus, readMomentumKey, saveMomentumKey } from './lib/offlineDatabase';
@@ -67,7 +67,12 @@ type SeriesToday = { routine: Routine; occurrenceDate: string; time: string; don
 /** Pozycja listy „Do zrobienia”: zwykłe zadanie albo dzisiejsze wystąpienie zadania cyklicznego. */
 type TodoEntry = { type: 'task'; task: Task } | ({ type: 'series' } & SeriesToday);
 /** Opis opcji „Wszystkie wystąpienia” przy przeciąganiu serii dziennej lub miesięcznej (tygodniowa ma opis domyślny). */
-function seriesMoveHint(routine: Routine | undefined, date: string, time: string): string | undefined {
+function seriesMoveHint(routine: Routine | undefined, sourceDate: string, date: string, time: string): string | undefined {
+  // Wystąpienie z inną godziną swojego dnia tygodnia: zmienia się tylko godzina tego dnia, pozostałe dni zostają.
+  if (routine && dayScheduleFor(routine, sourceDate)) {
+    const day = weekdayLongLabels()[parseDate(routine.repeat?.every === 'day' ? sourceDate : date).getDay()];
+    return tr(`Ustaw ${time} jako godzinę w dniu: ${day} (ustawienia zaawansowane). Pozostałe dni bez zmian. `, `Set ${time} as the time for ${day} (advanced settings). Other days stay unchanged. `);
+  }
   const rule = isTaskSeries(routine) ? routine?.repeat : undefined;
   if (!rule || rule.every === 'week') return undefined;
   if (rule.every === 'month') return tr(`Cała seria: ${Number(date.slice(8, 10))}. dnia miesiąca o ${time}. `, `Whole series: day ${Number(date.slice(8, 10))} of every month at ${time}. `);
@@ -262,7 +267,7 @@ function App() {
   const routineOccurrencesToday = todayOccurrences.filter(entry => !isTaskSeries(entry.routine));
   const seriesToday: SeriesToday[] = todayOccurrences.filter(entry => isTaskSeries(entry.routine)).map(({ routine, occurrenceDate }) => {
     const log = data.routineLogs[`${routine.id}:${occurrenceDate}`];
-    return { routine, occurrenceDate, time: log?.timeOverride ?? routine.time, done: Boolean(log?.completed), xp: taskXp(log?.durationOverride ?? routine.duration, routine.category) };
+    return { routine, occurrenceDate, time: occurrenceTime(routine, occurrenceDate, log), done: Boolean(log?.completed), xp: taskXp(occurrenceDuration(routine, occurrenceDate, log), routine.category) };
   });
   const dueRoutines = routineOccurrencesToday.filter((entry, index) => routineOccurrencesToday.findIndex(e => e.routine.id === entry.routine.id) === index).map(entry => entry.routine);
   const sourceForToday = (id: string) => todayOccurrences.find(entry => entry.routine.id === id)?.occurrenceDate ?? today;
@@ -275,7 +280,7 @@ function App() {
   const level = levelInfo(totalXp);
   const currentLevel = level.level;
   const xpToday = useMemo(() => sumXp(xpLedger, entry => entry.date === today), [xpLedger, today]);
-  const focusMinutes = todayTasks.filter(t=>t.done && t.time).reduce((s,t)=>s+t.duration,0) + todayOccurrences.filter(entry => logFor(entry.routine.id, entry.occurrenceDate).completed).reduce((s,entry)=>s+(logFor(entry.routine.id, entry.occurrenceDate).durationOverride ?? entry.routine.duration),0);
+  const focusMinutes = todayTasks.filter(t=>t.done && t.time).reduce((s,t)=>s+t.duration,0) + todayOccurrences.filter(entry => logFor(entry.routine.id, entry.occurrenceDate).completed).reduce((s,entry)=>s+occurrenceDuration(entry.routine, entry.occurrenceDate, logFor(entry.routine.id, entry.occurrenceDate)),0);
   const daysStreak = useMemo(() => {
     // Serie liczymy z ostatnich dni, w których ukończono choć jedno zadanie lub rutynę.
     const dates = new Set([...data.tasks.filter(t=>t.done && t.date).map(t=>t.date!), ...Object.values(data.routineLogs).filter(l=>l.completed).map(l=>l.id.split(':').slice(1).join(':'))]);
@@ -653,7 +658,7 @@ function App() {
   }
   function seriesOccurrence(routine: Routine, sourceDate: string): SeriesOccurrence {
     const log: RoutineLog | undefined = data.routineLogs[`${routine.id}:${sourceDate}`];
-    return { sourceDate, date: log?.dateOverride ?? sourceDate, time: log?.timeOverride ?? routine.time, done: Boolean(log?.completed), ...(log?.skipped ? { skipped: true } : {}) };
+    return { sourceDate, date: log?.dateOverride ?? sourceDate, time: occurrenceTime(routine, sourceDate, log), done: Boolean(log?.completed), ...(log?.skipped ? { skipped: true } : {}) };
   }
   const openSeries = (routineId: string, occurrenceDate?: string) => { setRoutineDialog(null); setTaskDialog({ seriesId: routineId, occurrenceDate }); };
   function resizeBlock(block: CalendarBlock, nextDuration: number) {
@@ -665,6 +670,14 @@ function App() {
       // Rutyna ma wiele wystąpień — wybór zakresu zmiany należy do użytkownika.
       setPendingResize({ block, nextDuration });
     }
+  }
+  /** Opis „wszystkich wystąpień” przy zmianie długości wystąpienia, które ma własną godzinę swojego dnia tygodnia. */
+  function resizeDayHint(block: CalendarBlock): string | undefined {
+    const routine = data.routines.find(r => r.id === block.sourceId);
+    const sourceDate = block.occurrenceDate ?? block.date;
+    if (!routine || !dayScheduleFor(routine, sourceDate)) return undefined;
+    const day = weekdayLongLabels()[parseDate(sourceDate).getDay()];
+    return tr(`Zmień czas trwania w każdy dzień: ${day} (ustawienia zaawansowane). Pozostałe dni bez zmian.`, `Change the duration on every ${day} (advanced settings). Other days stay unchanged.`);
   }
   function confirmResize(scope: 'single' | 'all') {
     if (!pendingResize) return;
@@ -678,14 +691,21 @@ function App() {
         // Nie twórz wyjątku, jeśli ustawiono ponownie długość z szablonu.
         const updated = { ...log };
         delete updated.durationOverride;
-        if (nextDuration !== template.duration) updated.durationOverride = nextDuration;
+        if (nextDuration !== scheduledDuration(template, block.occurrenceDate ?? block.date)) updated.durationOverride = nextDuration;
         return {...prev, routineLogs: {...prev.routineLogs, [key]: updated}};
       });
       setToast(block.series ? tr(`Zmieniono czas tylko tego wystąpienia (${shortDayLabel(block.date, today)})`, `Duration changed for this occurrence only (${shortDayLabel(block.date, today)})`) : tr(`Zmieniono czas rutyny tylko na ${block.date}`, `Routine duration changed for ${block.date} only`));
     } else {
       setData(prev => ({
         ...prev,
-        routines: prev.routines.map(r => r.id === block.sourceId ? {...r, duration: nextDuration} : r),
+        // Wystąpienie z inną godziną swojego dnia tygodnia zmienia długość tylko w ten dzień tygodnia.
+        routines: prev.routines.map(r => {
+          if (r.id !== block.sourceId) return r;
+          const ownDay = dayScheduleFor(r, block.occurrenceDate ?? block.date);
+          return ownDay && r.daySchedules
+            ? {...r, daySchedules: r.daySchedules.map(item => item.weekday === ownDay.weekday ? {...item, duration: nextDuration} : item)}
+            : {...r, duration: nextDuration};
+        }),
         routineLogs: Object.fromEntries(Object.entries(prev.routineLogs).map(([key, log]) => {
           if (!key.startsWith(`${block.sourceId}:`)) return [key, log];
           const updated = { ...log };
@@ -716,7 +736,7 @@ function App() {
       delete updated.dateOverride;
       delete updated.timeOverride;
       if (date !== sourceDate) updated.dateOverride = date;
-      if (time !== template.time) updated.timeOverride = time;
+      if (time !== scheduledTime(template, sourceDate)) updated.timeOverride = time;
       return { ...prev, routineLogs: { ...prev.routineLogs, [key]: updated } };
     });
   }
@@ -727,7 +747,7 @@ function App() {
     applyOccurrenceMove(routineId, sourceDate, date, time);
     // Otwarte okno rutyny pokazuje odtąd nowy dzień (kroki dnia, nagłówek).
     setRoutineDialog(current => current && current.id === routineId && (current.occurrenceDate ?? current.date) === sourceDate ? { ...current, date } : current);
-    setToast(date === sourceDate && time === routine.time
+    setToast(date === sourceDate && time === scheduledTime(routine, sourceDate)
       ? tr(`„${routine.title}” wraca na pierwotny termin`, `“${routine.title}” is back at its original time`)
       : tr(`Przeniesiono „${routine.title}” na ${shortDayLabel(date, today)}, ${time} — reszta ${isTaskSeries(routine) ? 'serii' : 'rutyny'} bez zmian`, `Moved “${routine.title}” to ${shortDayLabel(date, today)}, ${time} — the rest of the ${isTaskSeries(routine) ? 'series' : 'routine'} is unchanged`));
   }
@@ -744,13 +764,25 @@ function App() {
     if (!routine) return [];
     const times: string[] = [];
     const own = data.routineLogs[`${routineId}:${date}`];
-    if (date !== sourceDate && occurrenceExists(routine, date, own) && (own?.dateOverride ?? date) === date) times.push(own?.timeOverride ?? routine.time);
+    if (date !== sourceDate && occurrenceExists(routine, date, own) && (own?.dateOverride ?? date) === date) times.push(occurrenceTime(routine, date, own));
     for (const [key, log] of Object.entries(data.routineLogs)) {
       if (!key.startsWith(`${routineId}:`) || key === `${routineId}:${sourceDate}` || log.skipped || log.dateOverride !== date) continue;
-      times.push(log.timeOverride ?? routine.time);
+      times.push(occurrenceTime(routine, key.slice(routineId.length + 1), log));
     }
     return times.sort();
   };
+  /**
+   * Przeniesienie całej serii: dni tygodnia (i ich inne godziny) przesuwają się razem z wystąpieniem.
+   * Gdy przeciągnięte wystąpienie miało inną godzinę swojego dnia, zmienia się tylko ta godzina — reszta tygodnia zostaje.
+   */
+  function moveWholeSeries(r: Routine, sourceDate: string, date: string, time: string): Routine {
+    const ownDay = dayScheduleFor(r, sourceDate);
+    const shifted = { ...r, ...shiftSeries(r, sourceDate, date) };
+    if (!ownDay || !shifted.daySchedules) return { ...shifted, time };
+    // Seria codzienna nie przesuwa dni tygodnia, więc zmieniamy godzinę dnia, z którego przeciągnięto.
+    const targetWeekday = parseDate(r.repeat?.every === 'day' ? sourceDate : date).getDay();
+    return { ...shifted, daySchedules: shifted.daySchedules.map(item => item.weekday === targetWeekday ? { ...item, time } : item) };
+  }
   function confirmRoutineMove(scope: 'single' | 'all') {
     if (!pendingRoutineMove) return;
     const { block, date, time } = pendingRoutineMove;
@@ -762,7 +794,7 @@ function App() {
       // Dni tygodnia przesuwają się jak dotąd; reguła z interwałem (co 2 tyg., co miesiąc) przesuwa też początek serii.
       setData(prev => ({
         ...prev,
-        routines: prev.routines.map(r => r.id === block.sourceId ? { ...r, time, ...shiftSeries(r, sourceDate, date) } : r),
+        routines: prev.routines.map(r => r.id === block.sourceId ? moveWholeSeries(r, sourceDate, date, time) : r),
         routineLogs: Object.fromEntries(Object.entries(prev.routineLogs).map(([key, log]) => {
           if (!key.startsWith(`${block.sourceId}:`)) return [key, log];
           const updated = { ...log };
@@ -795,8 +827,8 @@ function App() {
         const log = data.routineLogs[`${r.id}:${d}`];
         if (!occurrenceExists(r, d, log)) continue;
         blocks.push({id:`routine:${r.id}:${d}`,kind:'routine',sourceId:r.id,title:r.title,icon:r.icon,image:r.image,category:r.category,
-          occurrenceDate:d, date:log?.dateOverride ?? d, time:log?.timeOverride ?? r.time,
-          duration:log?.durationOverride ?? r.duration,done:!!log?.completed,
+          occurrenceDate:d, date:log?.dateOverride ?? d, time:occurrenceTime(r, d, log),
+          duration:occurrenceDuration(r, d, log),done:!!log?.completed,
           ...(isTaskSeries(r) ? { series: true } : {})});
       }
     }
@@ -891,10 +923,11 @@ function App() {
       targetDate={pendingRoutineMove.date} targetTime={pendingRoutineMove.time}
       shiftsWeekdays={new Date(`${pendingRoutineMove.block.occurrenceDate ?? pendingRoutineMove.block.date}T12:00:00`).getDay() !== new Date(`${pendingRoutineMove.date}T12:00:00`).getDay()}
       eyebrow={pendingRoutineMove.block.series ? tr('ZADANIE CYKLICZNE', 'RECURRING TASK') : undefined}
-      allHint={seriesMoveHint(data.routines.find(r => r.id === pendingRoutineMove.block.sourceId), pendingRoutineMove.date, pendingRoutineMove.time)}
+      allHint={seriesMoveHint(data.routines.find(r => r.id === pendingRoutineMove.block.sourceId), pendingRoutineMove.block.occurrenceDate ?? pendingRoutineMove.block.date, pendingRoutineMove.date, pendingRoutineMove.time)}
       onOnlyThis={()=>confirmRoutineMove('single')} onAll={()=>confirmRoutineMove('all')} onCancel={()=>setPendingRoutineMove(null)}/>}
     {pendingResize&&<ResizeConfirmModal title={pendingResize.block.title} date={pendingResize.block.date} time={pendingResize.block.time} previousDuration={pendingResize.block.duration} nextDuration={pendingResize.nextDuration}
       {...(pendingResize.block.series ? { eyebrow: tr('ZADANIE CYKLICZNE', 'RECURRING TASK'), allHint: tr('Zmień czas trwania wszystkich wystąpień i usuń wcześniejsze wyjątki długości.', 'Change the duration of all occurrences and remove earlier duration exceptions.') } : {})}
+      {...(resizeDayHint(pendingResize.block) ? { allHint: resizeDayHint(pendingResize.block) } : {})}
       onOnlyThis={()=>confirmResize('single')} onAll={()=>confirmResize('all')} onCancel={()=>setPendingResize(null)}/>}
     {taskDialog&&(()=>{
       const series = taskDialog.seriesId ? data.routines.find(r=>r.id===taskDialog.seriesId) : undefined;
@@ -912,7 +945,7 @@ function App() {
         onRestoreOccurrence={series ? sourceDate => restoreOccurrence(series.id, sourceDate) : undefined}
         onClose={()=>setTaskDialog(null)}/>;
     })()}
-    {routineDialog&&(()=>{const r=data.routines.find(x=>x.id===routineDialog.id);const occurrenceDate=routineDialog.occurrenceDate ?? routineDialog.date;return r?<RoutineSession routine={r} date={routineDialog.date} log={logFor(r.id,occurrenceDate)} xp={occurrenceXp(r,data.routineLogs,occurrenceDate)} duration={logFor(r.id,occurrenceDate).durationOverride ?? r.duration} displayTime={logFor(r.id,occurrenceDate).timeOverride ?? r.time} categoryColor={(categories[r.category] ?? categories.unpaid).color} categories={categories} onToggleStep={step=>toggleRoutineStep(r.id,occurrenceDate,step)} onChangeSteps={steps=>changeRoutineSteps(r.id,steps)} onComplete={()=>completeRoutine(r.id,occurrenceDate)} onUndo={()=>updateRoutineLog(r.id,occurrenceDate,l=>({...l,completed:false,completedAt:undefined}))} onEdit={()=>{setEditorDialog({id:r.id});setRoutineDialog(null);}} onDelete={()=>deleteRoutine(r.id)}
+    {routineDialog&&(()=>{const r=data.routines.find(x=>x.id===routineDialog.id);const occurrenceDate=routineDialog.occurrenceDate ?? routineDialog.date;return r?<RoutineSession routine={r} date={routineDialog.date} log={logFor(r.id,occurrenceDate)} xp={occurrenceXp(r,data.routineLogs,occurrenceDate)} duration={occurrenceDuration(r,occurrenceDate,logFor(r.id,occurrenceDate))} displayTime={occurrenceTime(r,occurrenceDate,logFor(r.id,occurrenceDate))} categoryColor={(categories[r.category] ?? categories.unpaid).color} categories={categories} onToggleStep={step=>toggleRoutineStep(r.id,occurrenceDate,step)} onChangeSteps={steps=>changeRoutineSteps(r.id,steps)} onComplete={()=>completeRoutine(r.id,occurrenceDate)} onUndo={()=>updateRoutineLog(r.id,occurrenceDate,l=>({...l,completed:false,completedAt:undefined}))} onEdit={()=>{setEditorDialog({id:r.id});setRoutineDialog(null);}} onDelete={()=>deleteRoutine(r.id)}
       sourceDate={occurrenceDate} otherTimesOn={otherOccurrenceTimes(r.id,occurrenceDate)} onMove={(date,time)=>moveOccurrence(r.id,occurrenceDate,date,time)}
       onSkip={()=>skipOccurrence(r.id,occurrenceDate)} onRestore={()=>restoreOccurrence(r.id,occurrenceDate)}
       onClose={()=>setRoutineDialog(null)}/>:null;})()}
@@ -992,7 +1025,7 @@ function TaskGroups({tasks,seriesToday,seriesList,categories,projects,onEdit,onT
     if(row.type==='task'){const t=row.task;return <div className={`task-row ${t.done?'task-row--done':''}`} key={t.id}><button className={`task-checkbox ${t.done?'checked':''}`} aria-label={tr('Zmień status', 'Change status')} onClick={()=>onToggle(t.id)}><Check size={16}/></button><button className="task-row-icon" onClick={()=>onEdit(t)}><TaskVisual icon={t.icon} image={t.image} category={t.category} categories={categories} size="medium"/></button><button className="task-row-body" onClick={()=>onEdit(t)}><strong>{t.title}</strong><span className="task-row-sub"><CategoryBadge category={t.category} categories={categories} compact/>{t.date&&<span className="task-row-meta">{t.date===today?tr('Dzisiaj', 'Today'):t.date}</span>}{t.time&&<span className="task-row-meta task-row-time">{t.time}</span>}{t.projectId&&<span className="task-row-project"><FolderKanban size={12}/>{projects.find(p=>p.id===t.projectId)?.title??tr('Projekt', 'Project')}</span>}</span></button><div className="task-row-xp"><Zap size={14}/> {taskXp(t.duration,t.category)} XP</div><button className="task-row-edit" onClick={()=>onEdit(t)} title={tr('Edytuj', 'Edit')}><MoreHorizontal size={20}/></button></div>;}
     if(row.type==='occurrence'){const {entry}=row;const r=entry.routine;const open=()=>onOpenSeries(r.id,entry.occurrenceDate);return <div className={`task-row task-row--series ${entry.done?'task-row--done':''}`} key={`occurrence:${r.id}:${entry.occurrenceDate}`}><button className={`task-checkbox ${entry.done?'checked':''}`} aria-label={tr('Zmień status', 'Change status')} onClick={()=>onToggleSeries(entry)}><Check size={16}/></button><button className="task-row-icon" onClick={open}><TaskVisual icon={r.icon} image={r.image} category={r.category} categories={categories} size="medium"/></button><button className="task-row-body" onClick={open}><strong>{r.title}</strong><span className="task-row-sub"><CategoryBadge category={r.category} categories={categories} compact/><span className="task-row-meta">{tr('Dzisiaj', 'Today')}</span><span className="task-row-meta task-row-time">{entry.time}</span><span className="task-row-repeat"><Repeat2 size={12}/>{describeRepeat(r)}</span></span></button><div className="task-row-xp"><Zap size={14}/> {entry.xp} XP</div><button className="task-row-edit" onClick={open} title={tr('Edytuj', 'Edit')}><MoreHorizontal size={20}/></button></div>;}
     const r=row.routine;const open=()=>onOpenSeries(r.id);
-    return <div className={`task-row task-row--series ${row.next?'':'task-row--ended'}`} key={`series:${r.id}`}><span className="task-row-series-mark" aria-hidden="true"><Repeat2 size={13}/></span><button className="task-row-icon" onClick={open}><TaskVisual icon={r.icon} image={r.image} category={r.category} categories={categories} size="medium"/></button><button className="task-row-body" onClick={open}><strong>{r.title}</strong><span className="task-row-sub"><CategoryBadge category={r.category} categories={categories} compact/><span className="task-row-repeat"><Repeat2 size={12}/>{describeRepeat(r)} · {r.time}</span><span className="task-row-meta task-row-next">{row.next?`${tr('Następnie:', 'Next:')} ${shortDayLabel(row.next.date,today)}${row.next.time!==r.time?` ${row.next.time}`:''}`:tr('Seria zakończona', 'Series ended')}</span></span></button><div className="task-row-xp"><Zap size={14}/> {taskXp(r.duration,r.category)} XP</div><button className="task-row-edit" onClick={open} title={tr('Edytuj serię', 'Edit series')}><MoreHorizontal size={20}/></button></div>;
+    return <div className={`task-row task-row--series ${row.next?'':'task-row--ended'}`} key={`series:${r.id}`}><span className="task-row-series-mark" aria-hidden="true"><Repeat2 size={13}/></span><button className="task-row-icon" onClick={open}><TaskVisual icon={r.icon} image={r.image} category={r.category} categories={categories} size="medium"/></button><button className="task-row-body" onClick={open}><strong>{r.title}</strong><span className="task-row-sub"><CategoryBadge category={r.category} categories={categories} compact/><span className="task-row-repeat"><Repeat2 size={12}/>{describeRepeat(r)} · {r.time}</span><span className="task-row-meta task-row-next">{row.next?`${tr('Następnie:', 'Next:')} ${shortDayLabel(row.next.date,today)}${row.next.time!==scheduledTime(r,row.next.sourceDate)?` ${row.next.time}`:''}`:tr('Seria zakończona', 'Series ended')}</span></span></button><div className="task-row-xp"><Zap size={14}/> {taskXp(r.duration,r.category)} XP</div><button className="task-row-edit" onClick={open} title={tr('Edytuj serię', 'Edit series')}><MoreHorizontal size={20}/></button></div>;
   };
   const empty=tasks.length===0&&seriesToday.length===0&&seriesList.length===0;
   return <div className="task-groups">{groups.filter(g=>g.rows.length>0).map(group=><section className={`task-group ${group.id==='series'?'task-group--series':''}`} key={group.id}><div className="task-group-heading"><h3>{group.title}<span>{group.rows.length}</span></h3></div><div className="task-rows">{group.rows.map(renderRow)}</div></section>)}{empty&&<div className="empty-list"><Target size={38}/><h3>{tr('Tu jest miejsce na nowe pomysły.', 'This is the place for new ideas.')}</h3><p>{tr('Dodaj zadanie, zaplanuj termin i ruszaj po swoje.', 'Add a task, pick a date and go for it.')}</p><button className="btn btn--primary" onClick={onAdd}><Plus size={17}/> {tr('Dodaj pierwsze zadanie', 'Add your first task')}</button></div>}</div>;

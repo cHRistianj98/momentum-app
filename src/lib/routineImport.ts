@@ -1,5 +1,6 @@
 import type { Routine, RoutineStep } from '../types';
 import { tr } from './i18n';
+import { normalizeDaySchedules } from './recurrence';
 
 export interface RoutineTransfer {
   format: 'momentum-routine';
@@ -63,7 +64,14 @@ export function parseRoutineTransfer(json: string): Routine {
     weekdays: [...r.weekdays], steps,
     xp: typeof r.xp === 'number' && Number.isFinite(r.xp) ? Math.max(0, r.xp) : 40,
     active: r.active !== false,
+    ...withDaySchedules(r.daySchedules, r.time, Number(r.duration), r.weekdays),
   };
+}
+
+/** Inne godziny w wybrane dni (ustawienia zaawansowane) — tylko poprawne wpisy. */
+function withDaySchedules(value: unknown, time: string, duration: number, weekdays: number[]) {
+  const daySchedules = normalizeDaySchedules(value, { time, duration }, weekdays);
+  return daySchedules ? { daySchedules } : {};
 }
 
 const keyOf = (title: string): string => title.normalize('NFKC').toLocaleLowerCase('pl').replace(/[^\p{L}\p{N}]/gu, '');

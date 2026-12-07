@@ -65,6 +65,17 @@ export interface RepeatRule {
   until?: string;
 }
 
+/**
+ * Inna godzina (i czas trwania) w wybrany dzień tygodnia, np. praca 8:30 w pn, ale 10:30 we wt i czw (siłownia rano).
+ * Dotyczy całej serii; pojedyncze przeniesienie wystąpienia (timeOverride w logu) nadal ma pierwszeństwo.
+ */
+export interface DaySchedule {
+  /** 0 = niedziela ... 6 = sobota. */
+  weekday: number;
+  time: string;
+  duration: number;
+}
+
 export interface Routine {
   id: string;
   title: string;
@@ -84,6 +95,8 @@ export interface Routine {
   /** 'task' = zadanie cykliczne: bez kroków, odhaczane jednym kliknięciem. Brak = klasyczna rutyna. */
   kind?: 'routine' | 'task';
   repeat?: RepeatRule;
+  /** Ustawienia zaawansowane: inna godzina/długość w wybrane dni tygodnia. Brak = każdego dnia `time` i `duration`. */
+  daySchedules?: DaySchedule[];
 }
 
 export interface RoutineLog {

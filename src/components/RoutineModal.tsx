@@ -14,13 +14,14 @@ import { pick, tr } from '../lib/i18n';
 import { orderRoutineSteps, placeRoutineStep, unnestRoutineStep } from '../lib/routineHierarchy';
 import { useRoutineStepDrag } from '../lib/useRoutineStepDrag';
 import { normalizeStepWeekdays, routineStepsOnDate, stepWeekdaysLabel } from '../lib/routineStepSchedule';
-import { occursOn } from '../lib/recurrence';
+import { normalizeDaySchedules, occursOn, scheduledTime } from '../lib/recurrence';
+import { DaySchedulesEditor } from './DaySchedulesEditor';
 import { XP_RULES, routineXp } from '../lib/xp';
 import {
   STEP_TIMER_MAX_SECONDS, STEP_TIMER_PRESETS, describeStepTimer, formatStepTimer, isStepTimerFor, primeStepTimerSound,
   resetStepTimer, shortStepTimer, stepTimerRemainingMs, stepTimerSeconds, toggleStepTimer, useStepTimer,
 } from '../lib/stepTimer';
-import type { CategoryConfig, CategoryKey, IconKey, Routine, RoutineLog, RoutineStep } from '../types';
+import type { CategoryConfig, CategoryKey, DaySchedule, IconKey, Routine, RoutineLog, RoutineStep } from '../types';
 
 interface SessionProps {
   routine: Routine;
@@ -63,7 +64,9 @@ export function RoutineSession({ routine, date, log, xp, duration, displayTime, 
   const timerFor = (step: RoutineStep) => isStepTimerFor(timer, routine.id, occurrenceKey, step.id) ? timer : null;
   const [menuOpen, setMenuOpen] = useState(false);
   const [moving, setMoving] = useState(false);
-  const movedFrom = sourceDate && (sourceDate !== date || displayTime !== routine.time) ? { date: sourceDate, time: routine.time } : null;
+  // Godzina z harmonogramu tego dnia — z uwzględnieniem innej godziny w ten dzień tygodnia.
+  const plannedTime = scheduledTime(routine, sourceDate ?? date);
+  const movedFrom = sourceDate && (sourceDate !== date || displayTime !== plannedTime) ? { date: sourceDate, time: plannedTime } : null;
   const skipped = Boolean(log.skipped);
   // Ukończone wystąpienie ma już XP w historii — usunięcie wymaga potwierdzenia.
   const skipThisOccurrence = () => {
@@ -152,7 +155,7 @@ export function RoutineSession({ routine, date, log, xp, duration, displayTime, 
         </div>}
       </div>
     </div>
-    {moving && onMove && <MoveOccurrenceModal kind="routine" title={routine.title} date={date} time={displayTime} sourceDate={sourceDate ?? date} originalTime={routine.time}
+    {moving && onMove && <MoveOccurrenceModal kind="routine" title={routine.title} date={date} time={displayTime} sourceDate={sourceDate ?? date} originalTime={plannedTime}
       otherTimesOn={otherTimesOn} onMove={(nextDate, nextTime) => onMove(nextDate, nextTime ?? displayTime)} onClose={() => setMoving(false)}/>}
   </div></div>;
 }
@@ -183,6 +186,7 @@ export function RoutineEditor({ routine, categories, defaultReminders = [], noti
   const [time, setTime] = useState(routine?.time ?? '07:00');
   const [duration, setDuration] = useState(routine?.duration ?? 30);
   const [weekdays, setWeekdays] = useState(routine?.weekdays ?? [0,1,2,3,4,5,6]);
+  const [daySchedules, setDaySchedules] = useState<DaySchedule[]>(() => routine?.daySchedules?.map(item => ({ ...item })) ?? []);
   const [reminders, setReminders] = useState<number[]>(() => routine ? [...(routine.reminders ?? [])] : [...defaultReminders]);
   const [steps, setSteps] = useState<RoutineStep[]>(routine?.steps ?? [{ id: crypto.randomUUID(), title: '' }]);
   const [scheduleStepId, setScheduleStepId] = useState<string | null>(null);
@@ -225,7 +229,8 @@ export function RoutineEditor({ routine, categories, defaultReminders = [], noti
     const validSteps = orderRoutineSteps(steps.filter(s => s.title.trim()).map(s => ({ ...s, title: s.title.trim() })));
     // Kroki są opcjonalne — rutynę bez kroków kończy się jednym przyciskiem.
     if (!title.trim() || !weekdays.length) return;
-    onSave({ id: routine?.id ?? crypto.randomUUID(), title: title.trim(), description: description.trim(), icon, image, category, time, duration, xp: routineXp(category, duration, validSteps.length, 0), weekdays, steps: validSteps, active: routine?.active ?? true, ...(reminders.length ? { reminders } : {}) });
+    const ownDays = normalizeDaySchedules(daySchedules, { time, duration }, weekdays);
+    onSave({ id: routine?.id ?? crypto.randomUUID(), title: title.trim(), description: description.trim(), icon, image, category, time, duration, xp: routineXp(category, duration, validSteps.length, 0), weekdays, steps: validSteps, active: routine?.active ?? true, ...(reminders.length ? { reminders } : {}), ...(ownDays ? { daySchedules: ownDays } : {}) });
   }
   return <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><div className="modal routine-editor" role="dialog" aria-modal="true" aria-label={tr('Edytor rutyny', 'Routine editor')}>
     <div className="modal-heading modal-heading--identity"><div className="modal-heading-identity"><TaskVisual icon={icon} image={image} category={category} categories={categories} size="large" className="modal-heading-art"/><div><span className="eyebrow">{tr('BUDUJ DOBRE NAWYKI', 'BUILD GOOD HABITS')}</span><h2>{routine ? tr('Edytuj rutynę', 'Edit routine') : tr('Nowa rutyna', 'New routine')}</h2><CategoryBadge category={category} categories={categories} compact/></div></div><button className="icon-btn" onClick={onClose} aria-label={tr('Zamknij', 'Close')}><X size={20}/></button></div>
@@ -241,6 +246,7 @@ export function RoutineEditor({ routine, categories, defaultReminders = [], noti
     <ReminderPicker value={reminders} onChange={setReminders} time={time} systemEnabled={notificationsEnabled} onEnableSystem={onEnableNotifications}/>
     <div className="field"><span>{tr('Powtarzaj w dni', 'Repeat on')}</span><div className="weekday-picker">{week.map((w,i)=><button key={i} className={weekdays.includes(i) ? 'selected' : ''} onClick={()=>setWeekdays(arr=>arr.includes(i) ? arr.filter(x=>x!==i) : [...arr,i].sort())}>{w}</button>)}</div>
       {routine && onRestoreOccurrence && <SkippedOccurrences dates={skippedDates} onRestore={onRestoreOccurrence}/>}
+      <DaySchedulesEditor weekdays={weekdays} time={time} duration={duration} value={daySchedules} onChange={setDaySchedules}/>
     </div>
     <div className="field"><span>{tr('Lista kroków', 'Steps')}</span>
       <small className="routine-gesture-note">{tr('Przytrzymaj ⋮⋮: przesuń w górę lub dół, aby zmienić kolejność; w prawo — dodaj podzadanie, w lewo — odłącz.', 'Hold ⋮⋮ and drag up or down to reorder; drag right to make it a subtask, left to detach it.')}</small>

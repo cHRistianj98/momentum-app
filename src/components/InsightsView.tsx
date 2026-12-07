@@ -5,6 +5,7 @@ import { formatDuration, monthTitle, mondayOf, parseDate, shiftDate, todayKey, w
 import { formatFocusClock, type FocusRecord } from '../lib/focus';
 import { formatNumber, locale, plural, tr, useLanguage } from '../lib/i18n';
 import { buildDailyReality, summarizeReality } from '../lib/planReality';
+import { occurrenceDuration } from '../lib/recurrence';
 import { resolveCategories } from '../lib/storage';
 import { ACHIEVEMENT_GROUPS, RANKS, type AchievementGroup, type AchievementView, type RankView } from '../lib/progression';
 import { XP_RULES, sumXp, type LevelInfo, type XpEntry } from '../lib/xp';
@@ -58,7 +59,7 @@ function useDailyStats(data: AppData) {
       if (!log.completed) continue;
       const separator = key.lastIndexOf(':');
       const routine = routines.get(key.slice(0, separator));
-      const duration = log.durationOverride ?? routine?.duration ?? 0;
+      const duration = routine ? occurrenceDuration(routine, key.slice(separator + 1), log) : log.durationOverride ?? 0;
       completed++;
       minutes += duration;
       add(key.slice(separator + 1), duration, routine?.category ?? 'unpaid');

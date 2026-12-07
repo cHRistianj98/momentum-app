@@ -1,6 +1,6 @@
 import { dateKey, parseDate, shiftDate } from './date';
 import { count, tr } from './i18n';
-import { isTaskSeries, occursOn } from './recurrence';
+import { isTaskSeries, occurrenceDuration, occurrenceTime, occursOn } from './recurrence';
 import type { AppData, NotificationSettings, Routine } from '../types';
 
 /** Gotowe przypomnienia (minuty przed startem) proponowane w formularzach. */
@@ -149,7 +149,7 @@ export function collectReminders(data: AppData, fromMs: number, toMs: number): S
       if (log?.completed) return;
       if (log?.skipped || (!occursOn(routine, sourceDate) && !log?.dateOverride)) return;
       const date = log?.dateOverride ?? sourceDate;
-      const time = log?.timeOverride ?? routine.time;
+      const time = occurrenceTime(routine, sourceDate, log);
       const startAt = localTimestamp(date, time);
       for (const offset of routine.reminders ?? []) {
         const fireAt = startAt - offset * 60_000;
@@ -157,7 +157,7 @@ export function collectReminders(data: AppData, fromMs: number, toMs: number): S
         result.push({
           id: `routine:${routine.id}:${sourceDate}:${date}T${time}:${offset}`, kind: 'routine', sourceId: routine.id,
           occurrenceDate: sourceDate, date, time, title: routine.title, icon: routine.icon,
-          duration: log?.durationOverride ?? routine.duration, offset, startAt, fireAt,
+          duration: occurrenceDuration(routine, sourceDate, log), offset, startAt, fireAt,
           ...(isTaskSeries(routine) ? { series: true } : {}),
         });
       }

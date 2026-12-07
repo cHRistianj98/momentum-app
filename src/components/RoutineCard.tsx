@@ -2,6 +2,7 @@ import { ArrowRight, CalendarOff, Check, Clock3, Play, Sparkles, Zap } from 'luc
 import { CategoryBadge, TaskVisual } from './VisualIdentity';
 import { formatDuration, parseDate, todayKey, weekdayLongLabels, weekdayShortLabels } from '../lib/date';
 import { count, plural, tr } from '../lib/i18n';
+import { occurrenceDuration, occurrenceTime } from '../lib/recurrence';
 import type { CategoryConfig, Routine, RoutineLog } from '../types';
 
 /** Kolejność od poniedziałku; wartości to Date.getDay() (0 = niedziela). */
@@ -64,7 +65,7 @@ export function RoutineCard({ routine, log, xp, stepsToday, checkedToday, occurs
       </span>
     </span>
     <span className="rcard-chips">
-      <span><Clock3 size={13}/> {routine.time} · {formatDuration(routine.duration)}</span>
+      <span><Clock3 size={13}/> {occurrenceTime(routine, today, log)} · {formatDuration(occurrenceDuration(routine, today, log))}</span>
       <span><Zap size={13}/> +{xp} XP</span>
       <CategoryBadge category={routine.category} categories={categories} compact/>
     </span>

@@ -1,5 +1,5 @@
 import { dateKey } from './date';
-import { isTaskSeries, occurrenceExists } from './recurrence';
+import { isTaskSeries, occurrenceDuration, occurrenceExists, occurrenceTime } from './recurrence';
 import type { AppData, CategoryKey } from '../types';
 import type { FocusRecord } from './focus';
 
@@ -110,8 +110,8 @@ export function buildDailyReality(data: AppData, records: FocusRecord[], overrid
     occurrenceKeys.add(key);
     const manuallyMeasured = Object.prototype.hasOwnProperty.call(overrides, key);
     itemsByDay.get(date)!.push({ key, date, kind: 'routine', sourceId: routineId,
-      title: routine.title, category: routine.category, time: log?.timeOverride ?? routine.time,
-      plannedMinutes: positiveMinutes(log?.durationOverride ?? routine.duration), done: Boolean(log?.completed),
+      title: routine.title, category: routine.category, time: occurrenceTime(routine, sourceDate, log),
+      plannedMinutes: positiveMinutes(occurrenceDuration(routine, sourceDate, log)), done: Boolean(log?.completed),
       source: manuallyMeasured ? 'manual' : 'none', actualMinutes: manuallyMeasured ? overrides[key] : null,
       ...(isTaskSeries(routine) ? { series: true } : {}) });
   };

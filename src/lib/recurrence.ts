@@ -1,6 +1,6 @@
 import { dateKey, mondayOf, parseDate, shiftDate } from './date';
 import { locale, pick, plural, tr } from './i18n';
-import type { RepeatRule, Routine, RoutineLog } from '../types';
+import type { DaySchedule, RepeatRule, Routine, RoutineLog } from '../types';
 
 /**
  * Silnik powtarzania rutyn i zadań cyklicznych.
@@ -64,6 +64,57 @@ export function occursOn(routine: Routine, date: string): boolean {
   return day === Math.min(startDay, daysInMonth(year, month));
 }
 
+/** Własne ustawienia dnia tygodnia (ustawienia zaawansowane), jeśli są. */
+export function dayScheduleFor(routine: Pick<Routine, 'daySchedules'>, sourceDate: string): DaySchedule | undefined {
+  if (!routine.daySchedules?.length) return undefined;
+  const weekday = parseDate(sourceDate).getDay();
+  return routine.daySchedules.find(item => item.weekday === weekday);
+}
+
+/** Godzina z szablonu dla dnia z harmonogramu — z uwzględnieniem innej godziny w ten dzień tygodnia. */
+export function scheduledTime(routine: Pick<Routine, 'time' | 'daySchedules'>, sourceDate: string): string {
+  return dayScheduleFor(routine, sourceDate)?.time ?? routine.time;
+}
+
+/** Długość z szablonu dla dnia z harmonogramu. */
+export function scheduledDuration(routine: Pick<Routine, 'duration' | 'daySchedules'>, sourceDate: string): number {
+  return dayScheduleFor(routine, sourceDate)?.duration ?? routine.duration;
+}
+
+/** Faktyczna godzina wystąpienia: ręczne przeniesienie → inna godzina dnia tygodnia → godzina szablonu. */
+export function occurrenceTime(routine: Pick<Routine, 'time' | 'daySchedules'>, sourceDate: string, log?: RoutineLog): string {
+  return log?.timeOverride ?? scheduledTime(routine, sourceDate);
+}
+
+/** Faktyczna długość wystąpienia: wyjątek dnia → długość dnia tygodnia → długość szablonu. */
+export function occurrenceDuration(routine: Pick<Routine, 'duration' | 'daySchedules'>, sourceDate: string, log?: RoutineLog): number {
+  return log?.durationOverride ?? scheduledDuration(routine, sourceDate);
+}
+
+const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/**
+ * Ustawienia dni z importu, synchronizacji lub edytora: poprawne wartości, jeden wpis na dzień,
+ * tylko dni, w których seria faktycznie występuje, i tylko gdy różnią się od szablonu.
+ */
+export function normalizeDaySchedules(value: unknown, base?: Pick<Routine, 'time' | 'duration'>, weekdays?: number[]): DaySchedule[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const byDay = new Map<number, DaySchedule>();
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue;
+    const { weekday, time, duration } = item as Record<string, unknown>;
+    if (typeof weekday !== 'number' || !Number.isInteger(weekday) || weekday < 0 || weekday > 6) continue;
+    if (typeof time !== 'string' || !TIME_PATTERN.test(time)) continue;
+    if (typeof duration !== 'number' || !Number.isFinite(duration) || duration < 5 || duration > 1440) continue;
+    if (weekdays && !weekdays.includes(weekday)) continue;
+    const rounded = Math.round(duration);
+    if (base && time === base.time && rounded === base.duration) continue;
+    byDay.set(weekday, { weekday, time, duration: rounded });
+  }
+  const result = WEEKDAYS_FROM_MONDAY.filter(day => byDay.has(day)).map(day => byDay.get(day)!);
+  return result.length ? result : undefined;
+}
+
 /**
  * Wystąpienie istnieje, gdy wynika z harmonogramu albo zostawiło ślad w historii
  * (ukończenie, odhaczone kroki, ręczne przeniesienie). Usunięte wystąpienie nie istnieje.
@@ -91,7 +142,7 @@ export function nextOccurrence(routine: Routine, logs: Record<string, RoutineLog
     if (log?.skipped || log?.completed) continue;
     const date = log?.dateOverride ?? sourceDate;
     if (date < from) continue;
-    return { sourceDate, date, time: log?.timeOverride ?? routine.time };
+    return { sourceDate, date, time: occurrenceTime(routine, sourceDate, log) };
   }
   return null;
 }
@@ -177,11 +228,16 @@ function nearest(delta: number, period: number): number {
  * Dni tygodnia przesuwają się jak dotąd; dla reguły z interwałem przesuwa się też jej początek
  * (najmniejszym możliwym krokiem, tak by `to` należało do serii).
  */
-export function shiftSeries(routine: Routine, from: string, to: string): { weekdays: number[]; repeat?: RepeatRule } {
+export function shiftSeries(routine: Routine, from: string, to: string): { weekdays: number[]; repeat?: RepeatRule; daySchedules?: DaySchedule[] } {
   const weekdayDelta = (parseDate(to).getDay() - parseDate(from).getDay() + 7) % 7;
   const weekdays = [...new Set(routine.weekdays.map(day => (day + weekdayDelta) % 7))].sort((a, b) => a - b);
+  // Inne godziny w wybrane dni przesuwają się razem z dniami tygodnia.
+  // Seria codzienna zostaje przy tych samych dniach tygodnia — przesuwa się tylko jej rytm.
+  const daySchedules = routine.repeat?.every === 'day' ? routine.daySchedules
+    : routine.daySchedules?.map(item => ({ ...item, weekday: (item.weekday + weekdayDelta) % 7 }));
+  const shifted = daySchedules ? { weekdays, daySchedules } : { weekdays };
   const rule = routine.repeat;
-  if (!rule) return { weekdays };
+  if (!rule) return shifted;
   const interval = safeInterval(rule.interval);
   let start: string;
   let guard = 0;
@@ -202,7 +258,7 @@ export function shiftSeries(routine: Routine, from: string, to: string): { weekd
     start = shiftDate(rule.start, nearest(daysBetween(from, to), period));
     while (start > to && guard++ < 1000) start = shiftDate(start, -period);
   }
-  return { weekdays, repeat: { ...rule, start } };
+  return { ...shifted, repeat: { ...rule, start } };
 }
 
 /** Reguła z importu lub starszego zapisu: tylko poprawne wartości, inaczej brak reguły. */

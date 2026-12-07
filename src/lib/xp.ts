@@ -1,7 +1,7 @@
 import type { AppData, CategoryKey, Routine, RoutineLog } from '../types';
 import type { FocusRecord } from './focus';
 import { dateKey, shiftDate } from './date';
-import { isTaskSeries, occursOn } from './recurrence';
+import { isTaskSeries, occurrenceDuration, occursOn } from './recurrence';
 import { routineStepsOnDate } from './routineStepSchedule';
 
 /**
@@ -132,7 +132,7 @@ function streaksForRoutine(routine: Routine, logs: AppData['routineLogs'], compl
  */
 export function occurrenceXp(routine: Routine, logs: AppData['routineLogs'], sourceDate: string): number {
   const log = logs[`${routine.id}:${sourceDate}`];
-  const minutes = log?.durationOverride ?? routine.duration;
+  const minutes = occurrenceDuration(routine, sourceDate, log);
   if (isTaskSeries(routine)) return taskXp(minutes, routine.category);
   // Kroki wystąpienia wynikają z dnia w harmonogramie — także po przeniesieniu na inny dzień.
   const steps = log?.completed ? checkedSteps(routine, log) : routineStepsOnDate(routine.steps, sourceDate).length;
@@ -181,7 +181,7 @@ export function buildXpLedger(data: AppData, focusHistory: FocusRecord[] = []): 
     const streaks = series ? null : streaksForRoutine(routine, data.routineLogs, dates);
     for (const sourceDate of dates) {
       const log = data.routineLogs[`${routineId}:${sourceDate}`];
-      const minutes = log?.durationOverride ?? routine.duration;
+      const minutes = occurrenceDuration(routine, sourceDate, log);
       entries.push({
         key: `routine:${routineId}:${sourceDate}`,
         kind: series ? 'series' : 'routine',

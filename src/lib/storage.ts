@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { createSeed } from './seed';
 import { readMomentumKey, removeMomentumKey, saveMomentumKey, syncOfflineSnapshot } from './offlineDatabase';
 import { normalizeReminders, resolveNotificationSettings } from './reminders';
-import { normalizeRepeatRule } from './recurrence';
+import { normalizeDaySchedules, normalizeRepeatRule } from './recurrence';
 import { parseDate } from './date';
 import { isLanguage, tr } from './i18n';
 import type { AppData, CategoryConfig, CategoryKey, Routine, Task, Project } from '../types';
@@ -110,6 +110,9 @@ function withRepeat(routine: Routine): Routine {
   if (next.kind !== 'task') delete next.kind;
   if (!Array.isArray(next.steps)) next.steps = [];
   if (!Array.isArray(next.weekdays)) next.weekdays = repeat ? [parseDate(repeat.start).getDay()] : [];
+  const daySchedules = normalizeDaySchedules(next.daySchedules);
+  if (daySchedules) next.daySchedules = daySchedules;
+  else delete next.daySchedules;
   return next;
 }
 

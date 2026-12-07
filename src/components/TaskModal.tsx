@@ -11,11 +11,12 @@ import { CategoryChoices } from './CategoryChoices';
 import { ReminderPicker } from './ReminderPicker';
 import { MoveOccurrenceModal, OccurrenceBar, SkippedOccurrenceBar, SkippedOccurrences } from './MoveOccurrenceModal';
 import { TASK_PRESETS } from '../lib/seed';
-import { ALL_WEEKDAYS, WEEKDAYS_FROM_MONDAY, describeRepeat, shortDayLabel } from '../lib/recurrence';
+import { ALL_WEEKDAYS, WEEKDAYS_FROM_MONDAY, describeRepeat, normalizeDaySchedules, scheduledTime, shortDayLabel } from '../lib/recurrence';
+import { DaySchedulesEditor } from './DaySchedulesEditor';
 import { fullDate, parseDate, shiftDate, todayKey, weekdayLongLabels, weekdayShortLabels } from '../lib/date';
 import { locale, tr } from '../lib/i18n';
 import { XP_RULES, taskXp } from '../lib/xp';
-import type { CategoryConfig, Project, RepeatUnit, Routine, Task } from '../types';
+import type { CategoryConfig, DaySchedule, Project, RepeatUnit, Routine, Task } from '../types';
 import { newSubtask } from '../lib/projects';
 
 /** Wystąpienie zadania cyklicznego, z którego otwarto okno (kalendarz, lista na dziś, powiadomienie). */
@@ -168,6 +169,7 @@ export function TaskModal({ task, series, occurrence, nextSourceDate, initialDat
     : { every: 'none', interval: 1 });
   const [weekdays, setWeekdays] = useState<number[]>(() => series?.weekdays.length ? [...series.weekdays] : []);
   const [until, setUntil] = useState<string | undefined>(series?.repeat?.until);
+  const [daySchedules, setDaySchedules] = useState<DaySchedule[]>(() => series?.daySchedules?.map(item => ({ ...item })) ?? []);
   const [deleteMenu, setDeleteMenu] = useState(false);
   const deleteRef = useRef<HTMLDivElement>(null);
   const recurring = repeat.every !== 'none';
@@ -189,10 +191,17 @@ export function TaskModal({ task, series, occurrence, nextSourceDate, initialDat
   const change = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => setForm(p => ({ ...p, [key]: value }));
   const start = form.date ?? initialDate ?? today;
   const seriesWeekdays = repeat.every === 'week' ? weekdays : repeat.every === 'day' ? ALL_WEEKDAYS : [weekdayOf(start)];
+  // „ (wt, cz: inna godzina)” — dni z ustawień zaawansowanych.
+  const customDays = (repeat.every === 'week' || repeat.every === 'day') ? WEEKDAYS_FROM_MONDAY.filter(day => seriesWeekdays.includes(day) && daySchedules.some(item => item.weekday === day)) : [];
+  const customDaysLabel = customDays.length ? tr(` (${customDays.map(day => weekdayShortLabels()[day]).join(', ')}: inna godzina)`, ` (${customDays.map(day => weekdayShortLabels()[day]).join(', ')}: different time)`) : '';
   const repeatSummary = repeat.every !== 'none'
-    ? `${describeRepeat({ weekdays: seriesWeekdays, repeat: { every: repeat.every, interval: repeat.interval, start } })} · ${form.time ?? '—'} · ${sinceLabel(start, today)}`
+    ? `${describeRepeat({ weekdays: seriesWeekdays, repeat: { every: repeat.every, interval: repeat.interval, start } })} · ${form.time ?? '—'}${customDaysLabel} · ${sinceLabel(start, today)}`
     : '';
-  const movedOccurrence = Boolean(occurrence && series && (occurrence.date !== occurrence.sourceDate || occurrence.time !== series.time));
+  // Godzina z harmonogramu dnia tego wystąpienia (z uwzględnieniem innej godziny w ten dzień tygodnia).
+  const plannedTime = series && occurrence ? scheduledTime(series, occurrence.sourceDate) : series?.time ?? null;
+  const movedOccurrence = Boolean(occurrence && series && (occurrence.date !== occurrence.sourceDate || occurrence.time !== plannedTime));
+  // Inne godziny w wybrane dni mają sens tylko dla serii opartych na dniach tygodnia.
+  const supportsDaySchedules = repeat.every === 'week' || repeat.every === 'day';
   const endFrom = occurrence?.sourceDate ?? nextSourceDate;
   // Tylko ten jeden termin; ukończone wystąpienie ma już XP w historii, więc pytamy o potwierdzenie.
   function skipThisOccurrence() {
@@ -228,6 +237,9 @@ export function TaskModal({ task, series, occurrence, nextSourceDate, initialDat
       onSave({ ...form, reminders, done, title: form.title.trim(), duration: Math.max(15, Number(form.duration)), xp: taskXp(Math.max(15, Number(form.duration)), form.category), id: task?.id ?? crypto.randomUUID(), createdAt: task?.createdAt ?? new Date().toISOString() });
       return;
     }
+    const baseTime = form.time ?? nextFullHour();
+    const baseDuration = Math.max(15, Number(form.duration));
+    const ownDays = supportsDaySchedules ? normalizeDaySchedules(daySchedules, { time: baseTime, duration: baseDuration }, seriesWeekdays) : undefined;
     const routine: Routine = {
       ...series,
       id: series?.id ?? crypto.randomUUID(),
@@ -237,8 +249,8 @@ export function TaskModal({ task, series, occurrence, nextSourceDate, initialDat
       icon: form.icon,
       image: form.image,
       category: form.category,
-      time: form.time ?? nextFullHour(),
-      duration: Math.max(15, Number(form.duration)),
+      time: baseTime,
+      duration: baseDuration,
       xp: taskXp(Math.max(15, Number(form.duration)), form.category),
       weekdays: seriesWeekdays,
       steps: series?.steps ?? [],
@@ -247,6 +259,8 @@ export function TaskModal({ task, series, occurrence, nextSourceDate, initialDat
     };
     if (reminders) routine.reminders = reminders;
     else delete routine.reminders;
+    if (ownDays) routine.daySchedules = ownDays;
+    else delete routine.daySchedules;
     const options: SeriesSaveOptions = {};
     if (task) {
       options.replaceTaskId = task.id;
@@ -282,7 +296,7 @@ export function TaskModal({ task, series, occurrence, nextSourceDate, initialDat
         <div className="modal-fields">
           {series && occurrence?.skipped && onRestoreOccurrence && <SkippedOccurrenceBar date={occurrence.date} hint={tr('Pola poniżej zmieniają całą serię.', 'The fields below change the whole series.')} onRestore={() => onRestoreOccurrence(occurrence.sourceDate)}/>}
           {series && occurrence && !occurrence.skipped && onMoveOccurrence && <OccurrenceBar label={tr('To wystąpienie', 'This occurrence')} date={occurrence.date} time={occurrence.time}
-            movedFrom={movedOccurrence ? { date: occurrence.sourceDate, time: series.time } : null} note={tr('Pola poniżej zmieniają całą serię.', 'The fields below change the whole series.')} onMove={() => setMoving(true)} onDelete={skipThisOccurrence}/>}
+            movedFrom={movedOccurrence && plannedTime ? { date: occurrence.sourceDate, time: plannedTime } : null} note={tr('Pola poniżej zmieniają całą serię.', 'The fields below change the whole series.')} onMove={() => setMoving(true)} onDelete={skipThisOccurrence}/>}
           {task && !recurring && form.date && onMoveTask && <OccurrenceBar label={tr('Termin', 'Scheduled for')} date={form.date} time={form.time} onMove={() => setMoving(true)}/>}
           <label className="field"><span>{tr('Nazwa zadania', 'Task name')} <i>*</i></span><input ref={titleRef} placeholder={tr('Np. 45 minut pracy nad aplikacją', 'E.g. 45 minutes of work on the app')} value={form.title} onChange={e => change('title', e.target.value)} onKeyDown={e => { if (e.key === 'Enter') save(); }} maxLength={90}/></label>
           <label className="field"><span>{tr('Opis / notatka', 'Description / note')}</span><textarea placeholder={tr('O czym warto pamiętać?', 'Anything worth remembering?')} rows={2} value={form.description} onChange={e => change('description', e.target.value)} /></label>
@@ -318,6 +332,7 @@ export function TaskModal({ task, series, occurrence, nextSourceDate, initialDat
               ? <small className="repeat-summary"><Repeat2 size={13}/> {repeatSummary}</small>
               : <small className="repeat-hint">{tr('Np. siłownia w pn, śr i pt — jak zwykłe zadanie, tylko powtarzane. Bez listy kroków.', 'E.g. the gym on Mon, Wed and Fri — just like a regular task, only repeated. No list of steps.')}</small>}
             {recurring && until && <small className="repeat-note repeat-note--ended"><Flag size={13}/> <span>{tr(`Seria zakończona — ostatnie wystąpienie ${shortDayLabel(until, today)}.`, `Series ended — last occurrence: ${shortDayLabel(until, today)}.`)}</span> <button type="button" onClick={() => setUntil(undefined)}>{tr('Wznów serię', 'Resume series')}</button></small>}
+            {supportsDaySchedules && form.time && <DaySchedulesEditor weekdays={seriesWeekdays} time={form.time} duration={form.duration} value={daySchedules} onChange={setDaySchedules}/>}
             {series && recurring && onRestoreOccurrence && <SkippedOccurrences dates={skippedDates} onRestore={onRestoreOccurrence}/>}
             {movedOccurrence && occurrence && !onMoveOccurrence && <small className="repeat-note"><CalendarClock size={13}/> <span>{tr(`To wystąpienie przeniesiono na ${fullDate(occurrence.date)}, ${occurrence.time}. Zmiany godziny poniżej dotyczą całej serii.`, `This occurrence was moved to ${fullDate(occurrence.date)}, ${occurrence.time}. Time changes below apply to the whole series.`)}</span></small>}
             {lostTaskLinks && <small className="repeat-note"><FolderKanban size={13}/> <span>{tr('Zadanie cykliczne nie ma podzadań ani projektu — zostaną pominięte.', 'A recurring task has no subtasks or project — they will be dropped.')}</span></small>}
@@ -383,7 +398,7 @@ export function TaskModal({ task, series, occurrence, nextSourceDate, initialDat
         </div>
       </div>
       {moving && series && occurrence && onMoveOccurrence && <MoveOccurrenceModal kind="series" title={series.title} date={occurrence.date} time={occurrence.time}
-        sourceDate={occurrence.sourceDate} originalTime={series.time} otherTimesOn={otherTimesOn}
+        sourceDate={occurrence.sourceDate} originalTime={plannedTime ?? series.time} otherTimesOn={otherTimesOn}
         onMove={(date, time) => onMoveOccurrence(occurrence.sourceDate, date, time ?? occurrence.time)} onClose={() => setMoving(false)}/>}
       {moving && task && !series && form.date && onMoveTask && <MoveOccurrenceModal kind="task" title={form.title.trim() || task.title} date={form.date} time={form.time}
         onMove={(date, time) => { setForm(current => ({ ...current, date, time })); onMoveTask(task.id, date, time); }} onClose={() => setMoving(false)}/>}
